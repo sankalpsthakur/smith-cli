@@ -1,11 +1,12 @@
 import OpenAI from 'openai';
 import { SmithConfig, ProviderConfig } from '../config/config.js';
+import { ChatMessage } from '../llm/interface.js';
 
 export type LLMProvider = {
   id: string;
   chat: (args: {
     model: string;
-    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+    messages: ChatMessage[];
     temperature?: number;
   }) => Promise<string>;
 };

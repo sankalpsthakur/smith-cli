@@ -3,6 +3,11 @@ import ora from 'ora';
 import { runPlanningSession } from '../planning/planner.js';
 import { runSubAgents } from '../agents/orchestrator.js';
 import { loadMcpConfigs, startMcpTools, stopMcpTools } from '../mcp/manager.js';
+import { loadSmithConfig } from '../config/config.js';
+import { ProviderRouter } from '../providers/router.js';
+import { runCritic } from '../critic/critic.js';
+import { aggregateConfidence } from '../confidence/score.js';
+import { EventBus } from '../hooks/bus.js';
 
 export async function runInteractiveSession(params: {
   client: OpenAI | null;
@@ -13,6 +18,11 @@ export async function runInteractiveSession(params: {
   autoAdvance?: boolean;
   autoDelayMs?: number;
 }) {
+  const sessionId = Math.random().toString(36).slice(2, 10);
+  const cfg = await loadSmithConfig();
+  const router = new ProviderRouter(cfg);
+  const bus = new EventBus();
+  await bus.emit({ type: 'session:start', sessionId, goal: params.prompt });
   // Phase 1: Planning (no MCP tools active; read-only mode)
   let mode: 'plan' | 'execute' = 'plan';
   const plan = await runPlanningSession({
@@ -22,6 +32,18 @@ export async function runInteractiveSession(params: {
     dryRun: params.dryRun,
   });
   process.stdout.write(`\n--- PLAN ---\n${JSON.stringify(plan, null, 2)}\n`);
+  await bus.emit({ type: 'plan:updated', sessionId });
+
+  // Critic gate on plan
+  const critic = await runCritic({
+    router,
+    model: params.model,
+    target: { kind: 'plan', content: JSON.stringify(plan) },
+    dryRun: params.dryRun,
+  });
+  const confidence = aggregateConfidence({ critic });
+  process.stdout.write(`\n--- CRITIC ---\n${JSON.stringify({ critic, confidence }, null, 2)}\n`);
+  await bus.emit({ type: 'critic:scored', sessionId, scope: 'plan', score: critic.overall });
 
   // Toggling to execution
   if (params.autoAdvance) {
@@ -49,6 +71,7 @@ export async function runInteractiveSession(params: {
     process.stdout.write(`\n--- EXECUTION RESULT ---\n${JSON.stringify(result, null, 2)}\n`);
   } finally {
     stopMcpTools(running);
+    await bus.emit({ type: 'session:end', sessionId, success: true });
   }
 }
 
