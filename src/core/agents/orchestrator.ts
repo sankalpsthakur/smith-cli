@@ -28,11 +28,12 @@ const DEFAULT_AGENTS: SubAgentSpec[] = [
 ];
 
 export async function runSubAgents(params: {
-  client: OpenAI;
+  client: OpenAI | null;
   model: string;
   prompt?: string;
   agents?: SubAgentSpec[];
   turns?: number;
+  dryRun?: boolean;
 }): Promise<OrchestrationResult> {
   const goal = params.prompt || 'Build a small CLI feature.';
   const agents = params.agents || DEFAULT_AGENTS;
@@ -50,6 +51,7 @@ export async function runSubAgents(params: {
           { role: 'user', content: `Goal: ${goal}\nSo far: ${transcript.map(m => `${m.speaker}: ${m.content}`).join('\n')}` }
         ],
         temperature: 0.3,
+        dryRun: params.dryRun,
       });
       transcript.push({ speaker: agent.name, content });
     }
@@ -62,6 +64,7 @@ export async function runSubAgents(params: {
       { role: 'system', content: 'You summarize a multi-agent discussion into a clear actionable outcome with next steps.' },
       { role: 'user', content: `Goal: ${goal}\nTranscript:\n${transcript.map(m => `${m.speaker}: ${m.content}`).join('\n')}` }
     ],
+    dryRun: params.dryRun,
   });
 
   return { goal, transcript, outcome };
