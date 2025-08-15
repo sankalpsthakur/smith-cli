@@ -9,6 +9,12 @@ export type LLMProvider = {
     messages: ChatMessage[];
     temperature?: number;
   }) => Promise<string>;
+  stream?: (args: {
+    model: string;
+    messages: ChatMessage[];
+    onToken: (t: string) => void;
+    temperature?: number;
+  }) => Promise<void>;
 };
 
 export class ProviderRouter {
@@ -49,5 +55,25 @@ function makeOpenAICompatible(pc: ProviderConfig): LLMProvider {
       const res = await client.chat.completions.create({ model: model || pc.model || 'gpt-4o-mini', messages, temperature });
       return res.choices?.[0]?.message?.content ?? '';
     },
+    async stream({ model, messages, onToken, temperature = 0.2 }) {
+      if (!client) {
+        const text = `MOCK_STREAM(${pc.id}) for: ${(messages[messages.length - 1]?.content ?? '').slice(0, 50)}`;
+        for (const ch of text.split(' ')) {
+          await new Promise(r => setTimeout(r, 10));
+          onToken(ch + ' ');
+        }
+        return;
+      }
+      const stream = await client.chat.completions.create({
+        model: model || pc.model || 'gpt-4o-mini',
+        messages,
+        temperature,
+        stream: true,
+      });
+      for await (const chunk of stream) {
+        const delta = chunk.choices?.[0]?.delta?.content;
+        if (delta) onToken(delta);
+      }
+    }
   };
 }

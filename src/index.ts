@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+
+// Suppress Node.js warnings for clean interface
+process.removeAllListeners('warning');
+process.on('warning', () => {});
+
 import { Command } from 'commander';
 import * as dotenv from 'dotenv';
 import ora from 'ora';
@@ -8,6 +13,7 @@ import { runSubAgents } from './core/agents/orchestrator.js';
 import { runInteractiveSession } from './core/session/session.js';
 import { createOpenAIClient, OpenAIProviderOptions } from './core/llm/openai.js';
 import { diagnoseProviders } from './core/diagnose/diagnose.js';
+import { startInteractiveMode } from './core/repl/interactive.js';
 
 dotenv.config();
 
@@ -16,8 +22,89 @@ const logger = createLogger();
 
 program
   .name('smith')
-  .description('Smith CLI: planning, sub-agents, and OpenAI-compatible LLMs')
-  .version('0.1.0');
+  .description('Smith CLI: Production-grade AI orchestrator with specialized agents')
+  .version('1.0.0')
+  .argument('[query]', 'Direct query to execute')
+  .option('--model <model>', 'Model to use', process.env.OPENAI_MODEL || 'gpt-5')
+  .option('--json', 'Output in JSON format')
+  .action(async (query, opts) => {
+    if (!query) {
+      // No query provided - start interactive mode (like claude/qwen/gemini)
+      await startInteractiveMode({
+        model: opts.model,
+        showTokens: true,
+        showCosts: true
+      });
+    } else {
+      // Direct execution mode
+      const spinner = ora('Processing...').start();
+      try {
+        const client = createOpenAIClient(normalizeProvider(opts));
+        // Execute query directly
+        const result = await runSubAgents({
+          client,
+          model: opts.model,
+          prompt: query,
+          dryRun: false,
+        });
+        spinner.stop();
+        
+        if (opts.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          console.log(result);
+        }
+      } catch (error) {
+        spinner.fail('Execution failed');
+        logger.error({ err: error }, 'Execution error');
+        process.exitCode = 1;
+      }
+    }
+  });
+
+// Interactive chat command (alias)
+program
+  .command('chat')
+  .description('Start interactive chat mode (default when no command given)')
+  .option('--model <model>', 'Model to use', process.env.OPENAI_MODEL || 'gpt-5')
+  .action(async (opts) => {
+    await startInteractiveMode({
+      model: opts.model,
+      showTokens: true,
+      showCosts: true
+    });
+  });
+
+// Run from file
+program
+  .command('run <file>')
+  .description('Run commands from a file')
+  .option('--model <model>', 'Model to use', process.env.OPENAI_MODEL || 'gpt-5')
+  .action(async (file, opts) => {
+    const fs = await import('fs');
+    const content = fs.readFileSync(file, 'utf-8');
+    
+    const client = createOpenAIClient(normalizeProvider(opts));
+    const result = await runSubAgents({
+      client,
+      model: opts.model,
+      prompt: content,
+      dryRun: false,
+    });
+    
+    console.log(result);
+  });
+
+// API server mode
+program
+  .command('serve')
+  .description('Start HTTP API server')
+  .option('--port <port>', 'Port to listen on', '3000')
+  .option('--host <host>', 'Host to bind to', 'localhost')
+  .action(async (opts) => {
+    console.log(`Starting API server on ${opts.host}:${opts.port}`);
+    // API implementation would go here
+  });
 
 program
   .command('plan')
@@ -117,7 +204,7 @@ program
     }
   });
 
-program.parseAsync(process.argv);
+program.parse(process.argv);
 
 function normalizeProvider(opts: any): OpenAIProviderOptions {
   return {

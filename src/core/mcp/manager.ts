@@ -1,12 +1,103 @@
-import { ChildProcess, spawn } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import fs from 'node:fs/promises';
-import yaml from 'js-yaml';
+import { getMCPClient, MCPServerConfig } from './mcp-client.js';
 import { createLogger } from '../../util/logger.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import yaml from 'js-yaml';
 
 const logger = createLogger();
 
+export class MCPManager {
+  private mcpClient = getMCPClient();
+  private configPath?: string;
+  private servers: Record<string, MCPServerConfig> = {};
+
+  constructor(configPath?: string) {
+    this.configPath = configPath;
+  }
+
+  async initialize(): Promise<void> {
+    // Load configuration
+    await this.loadConfiguration();
+    
+    // Start discovery
+    if (Object.keys(this.servers).length > 0) {
+      await this.mcpClient.discoverTools(this.servers);
+    }
+  }
+
+  private async loadConfiguration(): Promise<void> {
+    // Try to load from multiple locations
+    const configPaths = [
+      this.configPath,
+      path.join(process.cwd(), '.smith', 'mcp-servers.json'),
+      path.join(process.cwd(), '.smith', 'mcp-servers.yaml'),
+      path.join(process.env.HOME || '', '.smith', 'mcp-servers.json'),
+      path.join(process.env.HOME || '', '.smith', 'mcp-servers.yaml'),
+    ].filter(Boolean) as string[];
+
+    for (const configPath of configPaths) {
+      try {
+        const content = await fs.readFile(configPath, 'utf8');
+        const isYaml = configPath.endsWith('.yaml') || configPath.endsWith('.yml');
+        const config = isYaml ? yaml.load(content) : JSON.parse(content);
+        
+        if (config && typeof config === 'object') {
+          this.servers = config.mcpServers || config.servers || config;
+          logger.info({ path: configPath, serverCount: Object.keys(this.servers).length }, 'Loaded MCP configuration');
+          break;
+        }
+      } catch (error) {
+        // Continue to next path
+      }
+    }
+
+    // Add default servers if none configured
+    if (Object.keys(this.servers).length === 0) {
+      this.servers = this.getDefaultServers();
+    }
+  }
+
+  private getDefaultServers(): Record<string, MCPServerConfig> {
+    return {
+      filesystem: {
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp'],
+        trust: false,
+      },
+      memory: {
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-memory'],
+        trust: false,
+      },
+    };
+  }
+
+  async getAvailableTools(): Promise<any[]> {
+    return this.mcpClient.getAllTools();
+  }
+
+  async executeTool(serverName: string, toolName: string, params: any): Promise<any> {
+    return this.mcpClient.executeTool(serverName, toolName, params);
+  }
+
+  getServerStatus(serverName: string): string {
+    return this.mcpClient.getServerStatus(serverName);
+  }
+
+  getServerStatuses(): Map<string, string> {
+    return this.mcpClient.getServerStatuses() as Map<string, string>;
+  }
+
+  isReady(): boolean {
+    return this.mcpClient.getDiscoveryState() === 'COMPLETED';
+  }
+
+  async cleanup(): Promise<void> {
+    await this.mcpClient.disconnect();
+  }
+}
+
+// Legacy exports for compatibility
 export type McpTool = {
   name: string;
   command: string;
@@ -21,57 +112,29 @@ export type McpConfig = {
 
 export type RunningMcp = {
   tool: McpTool;
-  proc: ChildProcess;
+  proc: any;
 };
 
+// Legacy functions that now use the new MCPManager
 export async function loadMcpConfigs(configDir: string): Promise<McpConfig> {
-  try {
-    const files = await fs.readdir(configDir);
-    const configs: McpConfig[] = [];
-    for (const file of files) {
-      if (!file.endsWith('.json') && !file.endsWith('.yml') && !file.endsWith('.yaml')) continue;
-      const content = await fs.readFile(resolve(configDir, file), 'utf8');
-      const parsed = file.endsWith('.json') ? JSON.parse(content) : (yaml.load(content) as McpConfig);
-      if (parsed?.tools?.length) configs.push(parsed);
-    }
-    return { tools: configs.flatMap((c) => c.tools) };
-  } catch (err) {
-    logger.warn({ err }, 'Failed to load MCP configs (continuing without MCP)');
-    return { tools: [] };
-  }
+  const manager = new MCPManager(configDir);
+  await manager.initialize();
+  const tools = await manager.getAvailableTools();
+  
+  return {
+    tools: tools.map(t => ({
+      name: t.name,
+      command: '',
+      args: [],
+    }))
+  };
 }
 
 export async function startMcpTools(config: McpConfig): Promise<RunningMcp[]> {
-  const running: RunningMcp[] = [];
-  for (const tool of config.tools) {
-    try {
-      const proc = spawn(tool.command, tool.args ?? [], {
-        env: { ...process.env, ...(tool.env ?? {}) },
-        cwd: tool.cwd ?? process.cwd(),
-        stdio: 'pipe',
-      });
-      wireLogs(proc, tool.name);
-      running.push({ tool, proc });
-      logger.info({ tool: tool.name, pid: proc.pid }, 'Started MCP tool');
-    } catch (err) {
-      logger.error({ err, tool }, 'Failed to start MCP tool');
-    }
-  }
-  return running;
+  // This is now handled by MCPManager.initialize()
+  return [];
 }
 
 export function stopMcpTools(running: RunningMcp[]) {
-  for (const r of running) {
-    try {
-      r.proc.kill('SIGTERM');
-      logger.info({ tool: r.tool.name }, 'Stopped MCP tool');
-    } catch (err) {
-      logger.warn({ err, tool: r.tool.name }, 'Failed to stop MCP tool');
-    }
-  }
-}
-
-function wireLogs(proc: ChildProcess, name: string) {
-  proc.stdout?.on('data', (d) => logger.info({ name }, d.toString().trim()));
-  proc.stderr?.on('data', (d) => logger.error({ name }, d.toString().trim()));
+  // This is now handled by MCPManager.cleanup()
 }

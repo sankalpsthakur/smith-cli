@@ -5,24 +5,25 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "smith": "dist/index.js"
+    "smith": "dist/index.cjs"
   },
   "scripts": {
     "build": "tsup src/index.ts --format esm,cjs --dts --out-dir dist --clean",
     "dev": "tsx src/index.ts",
     "lint": "eslint .",
-    "start": "node dist/index.js",
+    "start": "node dist/index.cjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.3",
+    "cli-table3": "^0.6.5",
     "commander": "^12.1.0",
     "dotenv": "^16.4.5",
     "js-yaml": "^4.1.0",
     "openai": "^4.56.0",
     "ora": "^8.1.0",
     "pino": "^9.4.0",
-    "pino-pretty": "^11.2.2",
-    "@modelcontextprotocol/sdk": "^1.2.0"
+    "pino-pretty": "^11.2.2"
   },
   "devDependencies": {
     "@types/node": "^22.7.4",
@@ -33,6 +34,5 @@
     "tsup": "^8.2.4",
     "tsx": "^4.19.2",
     "typescript": "^5.6.2"
-  },
-  "packageManager": "pnpm@9.12.2"
+  }
 }
