@@ -6,10 +6,10 @@ import { getMCPClient } from '../mcp/mcp-client.js';
 import { getAgentLoader } from '../agents/agent-loader.js';
 import { getToolRegistry } from '../agents/tool-registry.js';
 import readline from 'readline';
+import { BaseCommandRegistry, CommandErrorFormatter } from './command-base.js';
 
-export class Commands {
+export class Commands extends BaseCommandRegistry {
   private repl: any;
-  private commands: Map<string, CommandHandler> = new Map();
 
   constructor(repl: any) {
     this.repl = repl;
@@ -18,117 +18,176 @@ export class Commands {
 
   private registerCommands(): void {
     // Basic commands
-    this.register('help', this.help, 'Show available commands');
-    this.register('exit', this.exit, 'Exit the REPL');
-    this.register('quit', this.exit, 'Exit the REPL');
-    this.register('clear', this.clear, 'Clear the session context');
-    this.register('reset', this.clear, 'Clear the session context');
+    this.register('help', this.help, 'Show available commands', { category: 'Basic' });
+    this.register('exit', this.exit, 'Exit the REPL', { category: 'Basic' });
+    this.register('quit', this.exit, 'Exit the REPL', { category: 'Basic' });
+    this.register('clear', this.clear, 'Clear the session context', { category: 'Basic' });
+    this.register('reset', this.clear, 'Clear the session context', { category: 'Basic' });
     
     // Model/Provider commands
-    this.register('model', this.model, 'Switch model (e.g., /model gpt-4)');
-    this.register('provider', this.provider, 'Switch provider (e.g., /provider anthropic)');
-    this.register('models', this.listModels, 'List available models');
-    this.register('providers', this.listProviders, 'List available providers');
+    this.register('model', this.model, 'Switch model', {
+      category: 'Models',
+      usage: '/model [model-name]',
+      examples: ['/model gpt-4o', '/model claude-3-5-sonnet-20241022']
+    });
+    this.register('provider', this.provider, 'Switch provider', {
+      category: 'Models',
+      usage: '/provider <provider-name>',
+      examples: ['/provider anthropic', '/provider openai'],
+      validate: BaseCommandRegistry.validators.oneOf(['openai', 'anthropic', 'gemini', 'grok'])
+    });
+    this.register('models', this.listModels, 'List available models', { category: 'Models' });
+    this.register('providers', this.listProviders, 'List available providers', { category: 'Models' });
     
     // Token/Cost tracking
-    this.register('tokens', this.tokens, 'Show detailed token usage');
-    this.register('costs', this.costs, 'Show cost breakdown');
-    this.register('usage', this.usage, 'Show usage statistics');
+    this.register('tokens', this.tokens, 'Show detailed token usage', { category: 'Tracking' });
+    this.register('costs', this.costs, 'Show cost breakdown', { category: 'Tracking' });
+    this.register('usage', this.usage, 'Show usage statistics', { category: 'Tracking' });
     
     // Agent commands
-    this.register('agents', this.agents, 'List available agents');
-    this.register('agent', this.agent, 'Use specific agent (e.g., /agent backend-engineer)');
-    this.register('agent-create', this.createAgent, 'Create a new agent');
-    this.register('agent-delete', this.deleteAgent, 'Delete an agent');
-    this.register('agent-list', this.listAgents, 'List all agents with details');
-    this.register('agent-edit', this.editAgent, 'Edit an existing agent');
+    this.register('agents', this.agents, 'List available agents', { category: 'Agents' });
+    this.register('agent', this.agent, 'Use specific agent', {
+      category: 'Agents',
+      usage: '/agent <agent-name>',
+      examples: ['/agent backend-engineer', '/agent frontend-engineer'],
+      validate: BaseCommandRegistry.validators.minArgs(1)
+    });
+    this.register('agent-create', this.createAgent, 'Create a new agent', { category: 'Agents' });
+    this.register('agent-delete', this.deleteAgent, 'Delete an agent', { category: 'Agents' });
+    this.register('agent-list', this.listAgents, 'List all agents with details', { category: 'Agents' });
+    this.register('agent-edit', this.editAgent, 'Edit an existing agent', { category: 'Agents' });
     
     // Tool commands
-    this.register('tools', this.tools, 'List available tools');
-    this.register('mcp', this.mcp, 'List MCP tools');
+    this.register('tools', this.tools, 'List available tools', { category: 'Tools' });
+    this.register('mcp', this.mcp, 'List MCP tools', { category: 'Tools' });
+    this.register('mcp-config', this.mcpConfig, 'Configure MCP servers interactively', { category: 'Tools' });
+    this.register('fs', this.fs, 'Filesystem operations', {
+      category: 'Tools',
+      usage: '/fs <operation> <args>',
+      examples: ['/fs write file.txt content', '/fs read file.txt', '/fs ls .'],
+      validate: BaseCommandRegistry.validators.minArgs(1)
+    });
     
     // Memory commands
-    this.register('memory', this.memory, 'Show memory usage');
-    this.register('recall', this.recall, 'Recall from memory (e.g., /recall "API design")');
+    this.register('memory', this.memory, 'Show memory usage', { category: 'Memory' });
+    this.register('recall', this.recall, 'Recall from memory', {
+      category: 'Memory',
+      usage: '/recall "<search-term>"',
+      examples: ['/recall "API design"', '/recall user-auth'],
+      validate: BaseCommandRegistry.validators.minArgs(1)
+    });
     
     // Session commands
-    this.register('save', this.save, 'Save session to file (e.g., /save session.json)');
-    this.register('load', this.load, 'Load session from file (e.g., /load session.json)');
-    this.register('history', this.history, 'Show session history');
-    this.register('export', this.export, 'Export session as markdown');
+    this.register('save', this.save, 'Save session to file', {
+      category: 'Session',
+      usage: '/save <filename>',
+      examples: ['/save session.json', '/save backup.json'],
+      validate: BaseCommandRegistry.validators.exactArgs(1)
+    });
+    this.register('load', this.load, 'Load session from file', {
+      category: 'Session',
+      usage: '/load <filename>',
+      examples: ['/load session.json'],
+      validate: BaseCommandRegistry.validators.exactArgs(1)
+    });
+    this.register('history', this.history, 'Show session history', { category: 'Session' });
+    this.register('export', this.export, 'Export session as markdown', { category: 'Session' });
+    this.register('edit', this.edit, 'Open multiline editor', { category: 'Session' });
     
     // Settings commands
-    this.register('settings', this.settings, 'Show current settings');
-    this.register('set', this.set, 'Set configuration (e.g., /set showCosts false)');
-    this.register('config', this.config, 'Show configuration');
+    this.register('settings', this.settings, 'Show current settings', { category: 'Settings' });
+    this.register('set', this.set, 'Set configuration', {
+      category: 'Settings',
+      usage: '/set <key> <value>',
+      examples: ['/set showCosts false', '/set model gpt-4o'],
+      validate: BaseCommandRegistry.validators.exactArgs(2)
+    });
+    this.register('config', this.config, 'Show configuration', { category: 'Settings' });
     
     // Debug commands
-    this.register('debug', this.debug, 'Toggle debug mode');
-    this.register('verbose', this.verbose, 'Toggle verbose output');
-    this.register('state', this.state, 'Show session state');
+    this.register('debug', this.debug, 'Toggle debug mode', { category: 'Debug' });
+    this.register('verbose', this.verbose, 'Toggle verbose output', { category: 'Debug' });
+    this.register('state', this.state, 'Show session state', { category: 'Debug' });
+    
+    // Critic commands
+    this.register('critic', this.critic, 'Toggle critic evaluation', {
+      category: 'Critic',
+      usage: '/critic [on|off]',
+      examples: ['/critic on', '/critic off'],
+      validate: BaseCommandRegistry.validators.oneOf(['on', 'off', 'enable', 'disable'])
+    });
+    this.register('confidence', this.confidence, 'Show last confidence breakdown', { category: 'Critic' });
   }
 
-  private register(name: string, handler: Function, description: string): void {
-    this.commands.set(name, {
-      name,
-      handler: handler.bind(this),
-      description
-    });
-  }
+  // register method is now inherited from BaseCommandRegistry
 
   async execute(command: string, args: string[]): Promise<void> {
-    // Handle the special case when user types just "/"
-    if (command === '') {
-      // Don't show error, the completer already shows commands inline
-      return;
-    }
+    const result = await this.executeCommand(`/${command} ${args.join(' ')}`);
     
-    const cmd = this.commands.get(command);
-    
-    if (!cmd) {
-      console.log(chalk.red(`Unknown command: /${command}`));
-      console.log(chalk.gray('Type /help for available commands'));
-      return;
-    }
-    
-    try {
-      await cmd.handler(args);
-    } catch (error: any) {
-      console.log(chalk.red(`Command error: ${error.message}`));
+    if (!result.success && result.error) {
+      console.log(CommandErrorFormatter.formatError(result.error, command));
     }
   }
 
-  // Command handlers
-  private async help(): Promise<void> {
+  // Implement abstract method from BaseCommandRegistry
+  generateHelp(commandName?: string): string {
+    if (commandName) {
+      return this.generateCommandHelp(commandName);
+    }
+    return this.generateAllCommandsHelp();
+  }
+
+  private generateCommandHelp(commandName: string): string {
+    const cmd = this.getCommand(commandName);
+    if (!cmd) {
+      return `Command '${commandName}' not found.`;
+    }
+
+    let help = `\n${chalk.bold(cmd.name)}: ${cmd.description}\n`;
+    
+    if (cmd.usage) {
+      help += `${chalk.cyan('Usage:')} ${cmd.usage}\n`;
+    }
+    
+    if (cmd.examples && cmd.examples.length > 0) {
+      help += `${chalk.cyan('Examples:')}\n`;
+      for (const example of cmd.examples) {
+        help += `  ${chalk.gray(example)}\n`;
+      }
+    }
+    
+    return help;
+  }
+
+  private generateAllCommandsHelp(): string {
     const table = new Table({
       head: [chalk.cyan('Command'), chalk.cyan('Description')],
       style: { head: [], border: [] }
     });
 
-    const categories = {
-      'Basic': ['help', 'exit', 'clear'],
-      'Models': ['model', 'provider', 'models', 'providers'],
-      'Tracking': ['tokens', 'costs', 'usage'],
-      'Agents': ['agents', 'agent'],
-      'Tools': ['tools', 'mcp'],
-      'Memory': ['memory', 'recall'],
-      'Session': ['save', 'load', 'history', 'export'],
-      'Settings': ['settings', 'set', 'config'],
-      'Debug': ['debug', 'verbose', 'state']
-    };
-
-    for (const [category, commands] of Object.entries(categories)) {
-      table.push([chalk.bold(category), '']);
-      for (const cmdName of commands) {
-        const cmd = this.commands.get(cmdName);
+    const categories = this.getCategories();
+    for (const category of categories) {
+      table.push([chalk.bold(category.name), '']);
+      for (const commandName of category.commands) {
+        const cmd = this.getCommand(commandName);
         if (cmd) {
           table.push([`  /${cmd.name}`, cmd.description]);
         }
       }
     }
 
-    console.log('\n' + table.toString());
-    console.log(chalk.gray('\nTip: Use ``` for multiline input'));
+    return '\n' + table.toString() + '\n' + chalk.gray('\nTip: Use ``` for multiline input\nUse /help <command> for detailed help');
+  }
+
+  // Command handlers
+  private async help(args: string[]): Promise<void> {
+    const helpText = this.generateHelp(args[0]);
+    console.log(helpText);
+  }
+
+  // Public wrapper to show the commands menu from REPL
+  async showMenu(): Promise<void> {
+    await this.help([]);
   }
 
   private async exit(): Promise<void> {
@@ -141,11 +200,23 @@ export class Commands {
 
   private async model(args: string[]): Promise<void> {
     if (args.length === 0) {
-      console.log(chalk.yellow('Usage: /model <model-name>'));
-      console.log(chalk.gray('Example: /model gpt-4'));
+      console.log(chalk.bold('Current model:'), chalk.cyan(this.repl.config.model));
+      console.log(chalk.bold('Current provider:'), chalk.cyan(this.repl.config.provider));
+      // Basic coherence validation
+      const m = this.repl.config.model || '';
+      const p = this.repl.config.provider || '';
+      const coherent = (m.startsWith('gemini') && p === 'gemini')
+        || (m.startsWith('gpt') && p === 'openai')
+        || (m.startsWith('claude') && p === 'anthropic')
+        || (m.startsWith('grok') && p === 'grok');
+      if (!coherent) {
+        console.log(chalk.yellow('Note: Model and provider look mismatched. Auto-reconciling now.'));
+        this.repl.setModel(this.repl.config.model); // triggers reconciliation
+      }
+      console.log(chalk.gray('Usage: /model <model-name> (e.g., gpt-4o | claude-3-5-sonnet-20241022 | gemini-2.0-flash)'));
       return;
     }
-    
+
     const modelName = args[0];
     
     // Auto-detect provider based on model name
@@ -179,32 +250,33 @@ export class Commands {
   private async listModels(): Promise<void> {
     const models = {
       'OpenAI': ['gpt-5', 'gpt-4o', 'gpt-4o-mini'],
-      'Anthropic': ['opus-4', 'claude-3.5-sonnet', 'claude-3.5-haiku'],
-      'Google': ['gemini-2.5-pro', 'gemini-2.0-flash-thinking', 'gemini-2.0-flash'],
+      'Anthropic': ['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'],
+      'Google (Gemini)': ['gemini-2.5-pro', 'gemini-2.0-flash-thinking', 'gemini-2.0-flash'],
       'Azure': ['gpt-4o', 'gpt-4o-mini']
-    };
-
-    console.log('\n' + chalk.bold('Available Models:'));
-    for (const [provider, modelList] of Object.entries(models)) {
-      console.log(chalk.cyan(`\n${provider}:`));
-      for (const model of modelList) {
-        console.log(`  • ${model}`);
-      }
+    } as Record<string, string[]>;
+    const flat = Object.values(models).flat();
+    const currentIndex = Math.max(0, flat.indexOf(this.repl.config.model));
+    const idx = await this.repl.interactiveSelect('Available Models', flat, currentIndex);
+    if (idx !== null) {
+      const chosen = flat[idx];
+      // Reuse /model logic to auto-detect provider and reconcile
+      await this.model([chosen]);
     }
   }
 
   private async listProviders(): Promise<void> {
-    const providers = [
-      { name: 'openai', status: process.env.OPENAI_API_KEY ? '✓' : '✗' },
-      { name: 'anthropic', status: process.env.ANTHROPIC_API_KEY ? '✓' : '✗' },
-      { name: 'gemini', status: process.env.GOOGLE_API_KEY ? '✓' : '✗' },
-      { name: 'azure', status: process.env.AZURE_OPENAI_API_KEY ? '✓' : '✗' }
-    ];
-
-    console.log('\n' + chalk.bold('Providers:'));
-    for (const provider of providers) {
-      const color = provider.status === '✓' ? 'green' : 'gray';
-      console.log(chalk[color](`  ${provider.status} ${provider.name}`));
+    const providers = ['openai', 'anthropic', 'gemini', 'azure'];
+    const currentIndex = Math.max(0, providers.indexOf(this.repl.config.provider));
+    const idx = await this.repl.interactiveSelect('Providers', providers.map(p => {
+      const ok = (p === 'openai' && process.env.OPENAI_API_KEY)
+        || (p === 'anthropic' && process.env.ANTHROPIC_API_KEY)
+        || (p === 'gemini' && (process.env.GOOGLE_API_KEY || (process.env as any).google_api_key))
+        || (p === 'azure' && process.env.AZURE_OPENAI_API_KEY);
+      return `${p} ${ok ? chalk.green('✓') : chalk.red('✗')}`;
+    }), currentIndex);
+    if (idx !== null) {
+      const chosen = providers[idx];
+      await this.provider([chosen]);
     }
   }
 
@@ -316,14 +388,34 @@ export class Commands {
 
   private async mcp(): Promise<void> {
     const mcpClient = getMCPClient();
-    const serverStatuses = mcpClient.getServerStatuses();
-    const discoveryState = mcpClient.getDiscoveryState();
+    // Wait briefly if discovery is still running to ensure full tool list
+    let discoveryState = mcpClient.getDiscoveryState();
+    const start = Date.now();
+    while (discoveryState === 'IN_PROGRESS' && Date.now() - start < 3000) {
+      await new Promise(r => setTimeout(r, 100));
+      discoveryState = mcpClient.getDiscoveryState();
+    }
+
+    // If nothing configured yet, try initializing once
+    let serverStatuses = mcpClient.getServerStatuses();
+    if (serverStatuses.size === 0) {
+      try {
+        const { MCPManager } = await import('../mcp/manager.js');
+        const mgr = new (MCPManager as any)();
+        await mgr.initialize();
+        // Wait a moment for discovery
+        await new Promise(r => setTimeout(r, 500));
+        serverStatuses = mcpClient.getServerStatuses();
+        discoveryState = mcpClient.getDiscoveryState();
+      } catch {}
+    }
     
     console.log('\n' + chalk.bold('MCP Servers Status:'));
     
     if (serverStatuses.size === 0) {
       console.log(chalk.yellow('No MCP servers configured.'));
       console.log(chalk.gray('Add servers to .smith/mcp-servers.json or ~/.smith/mcp-servers.json'));
+      console.log(chalk.gray('Tip: run /mcp-config to set up servers.'));
       return;
     }
     
@@ -350,11 +442,166 @@ export class Commands {
     }
     
     console.log(`\nDiscovery State: ${chalk.cyan(discoveryState)}`);
+    const totalTools = mcpClient.getAllTools().length;
+    const connectedServers = Array.from(serverStatuses.values()).filter(s => s === 'CONNECTED').length;
+    console.log(chalk.gray(`Total: ${totalTools} tools from ${connectedServers} server${connectedServers !== 1 ? 's' : ''}`));
+
+    // Offer interactive configuration
+    const servers = Array.from(serverStatuses.keys());
+    const choice = await this.repl.interactiveSelect('MCP: choose a server to configure (Esc to skip)', [...servers, 'Rescan all']);
+    if (choice !== null) {
+      if (choice === servers.length) {
+        await this.mcpRescan();
+      } else {
+        await this.mcpConfigureServer(servers[choice]);
+      }
+    }
     
     if (discoveryState === 'IN_PROGRESS') {
       console.log(chalk.yellow('⏳ MCP servers are starting up...'));
       console.log(chalk.gray('Tool availability will update automatically.'));
     }
+  }
+
+  private async fs(args: string[]): Promise<void> {
+    const mcpClient = getMCPClient();
+    const [action, ...rest] = args;
+    if (!action) {
+      console.log(chalk.yellow('Usage: /fs write <path> <content> | /fs read <path> | /fs ls <path>'));
+      return;
+    }
+    try {
+      if (action === 'write') {
+        const pathArg = rest[0];
+        const content = rest.slice(1).join(' ');
+        if (!pathArg || !content) {
+          console.log(chalk.yellow('Usage: /fs write <path> <content>'));
+          return;
+        }
+        await mcpClient.executeTool('filesystem', 'write_file', { path: pathArg, content });
+        console.log(chalk.green(`Wrote file: ${pathArg}`));
+      } else if (action === 'read') {
+        const pathArg = rest[0];
+        if (!pathArg) {
+          console.log(chalk.yellow('Usage: /fs read <path>'));
+          return;
+        }
+        const res = await mcpClient.executeTool('filesystem', 'read_file', { path: pathArg });
+        console.log(res?.content ?? JSON.stringify(res));
+      } else if (action === 'ls') {
+        const pathArg = rest[0];
+        if (!pathArg) {
+          console.log(chalk.yellow('Usage: /fs ls <path>'));
+          return;
+        }
+        const res = await mcpClient.executeTool('filesystem', 'list_directory', { path: pathArg });
+        const entries = res?.entries || [];
+        for (const e of entries) {
+          console.log(`${e.type === 'directory' ? '📁' : '📄'} ${e.name}`);
+        }
+      } else {
+        console.log(chalk.red(`Unknown fs action: ${action}`));
+      }
+    } catch (err: any) {
+      console.log(chalk.red(`FS error: ${err?.message || err}`));
+    }
+  }
+
+  // === MCP configuration helpers ===
+  private async mcpConfig(): Promise<void> {
+    await this.mcp();
+  }
+
+  private async getMcpConfigPath(): Promise<string | null> {
+    const candidates = [
+      path.join(process.cwd(), '.smith', 'mcp-servers.json'),
+      path.join(process.env.HOME || '', '.smith', 'mcp-servers.json')
+    ];
+    for (const p of candidates) {
+      try { await fs.access(p); return p; } catch {}
+    }
+    // Default to project path
+    return path.join(process.cwd(), '.smith', 'mcp-servers.json');
+  }
+
+  private async loadMcpConfig(): Promise<any> {
+    const file = await this.getMcpConfigPath();
+    try {
+      const raw = await fs.readFile(file!, 'utf-8');
+      return JSON.parse(raw);
+    } catch {
+      return { mcpServers: {} };
+    }
+  }
+
+  private async saveMcpConfig(cfg: any): Promise<void> {
+    const file = await this.getMcpConfigPath();
+    await fs.mkdir(path.dirname(file!), { recursive: true });
+    await fs.writeFile(file!, JSON.stringify(cfg, null, 2));
+  }
+
+  private async mcpRescan(): Promise<void> {
+    const { MCPManager } = await import('../mcp/manager.js');
+    const mgr = new (MCPManager as any)();
+    await mgr.initialize();
+    console.log(chalk.green('MCP: discovery restarted.'));
+  }
+
+  private async mcpConfigureServer(serverName: string): Promise<void> {
+    const cfg = await this.loadMcpConfig();
+    const server = cfg.mcpServers?.[serverName] || cfg.servers?.[serverName];
+    if (!server) {
+      console.log(chalk.red(`Server '${serverName}' not found in config.`));
+      return;
+    }
+
+    // Build actions based on server type
+    const actions = ['Toggle trust', 'Show tools'];
+    const isFilesystem = serverName === 'filesystem';
+    if (isFilesystem) actions.unshift('Change root directory');
+    actions.push('Back');
+
+    const choice = await this.repl.interactiveSelect(`Configure '${serverName}'`, actions);
+    if (choice === null || choice === actions.length - 1) return;
+
+    if (isFilesystem && actions[choice] === 'Change root directory') {
+      const newRoot = await this.promptInput('Enter absolute directory path: ');
+      if (newRoot && newRoot.startsWith('/')) {
+        // Update last arg in args array as root path
+        if (Array.isArray(server.args) && server.args.length > 0) {
+          server.args[server.args.length - 1] = newRoot;
+        }
+        await this.saveMcpConfig(cfg);
+        await this.mcpRescan();
+        console.log(chalk.green(`filesystem root set to: ${newRoot}`));
+      } else {
+        console.log(chalk.red('Invalid path. Must be absolute.'));
+      }
+    } else if (actions[choice] === 'Toggle trust') {
+      server.trust = !server.trust;
+      await this.saveMcpConfig(cfg);
+      await this.mcpRescan();
+      console.log(chalk.green(`'${serverName}' trust: ${server.trust ? 'true' : 'false'}`));
+    } else if (actions[choice] === 'Show tools') {
+      const mcpClient = getMCPClient();
+      const tools = mcpClient.getServerTools(serverName) || [];
+      if (tools.length === 0) {
+        console.log(chalk.gray('No tools discovered yet. Try Rescan.'));
+      } else {
+        console.log(chalk.bold(`\nTools for '${serverName}':`));
+        for (const t of tools) console.log(`  • ${t.name}`);
+      }
+    }
+  }
+
+  private async promptInput(promptText: string): Promise<string> {
+    return await new Promise((resolve) => {
+      const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+      rl.question(chalk.bold(promptText), (answer) => {
+        rl.close();
+        resolve(answer.trim());
+      });
+    });
   }
 
   private async memory(): Promise<void> {
@@ -450,6 +697,10 @@ export class Commands {
     
     await fs.writeFile(filename, markdown);
     console.log(chalk.green(`Session exported to: ${filename}`));
+  }
+
+  private async edit(): Promise<void> {
+    await this.repl.openEditor();
   }
 
   private async settings(): Promise<void> {
@@ -821,6 +1072,62 @@ export class Commands {
 
   getAvailableCommands(): string[] {
     return Array.from(this.commands.keys());
+  }
+  
+  // Critic command handlers
+  private async critic(args: string[]): Promise<void> {
+    const action = args[0]?.toLowerCase();
+    
+    if (action === 'on') {
+      this.repl.config.criticEnabled = true;
+      console.log(chalk.green('● Critic evaluation enabled'));
+    } else if (action === 'off') {
+      this.repl.config.criticEnabled = false;
+      console.log(chalk.dim('○ Critic evaluation disabled'));
+    } else if (action === 'threshold') {
+      const threshold = parseFloat(args[1]);
+      if (!isNaN(threshold) && threshold >= 0 && threshold <= 1) {
+        this.repl.config.confidenceThreshold = threshold;
+        console.log(chalk.green(`Confidence threshold set to ${Math.round(threshold * 100)}%`));
+      } else {
+        console.log(chalk.red('Invalid threshold. Use a value between 0 and 1'));
+      }
+    } else {
+      const status = this.repl.config.criticEnabled ? 
+        chalk.green('● Enabled') : chalk.dim('○ Disabled');
+      console.log(`Critic status: ${status}`);
+      console.log(`Threshold: ${Math.round((this.repl.config.confidenceThreshold || 0.5) * 100)}%`);
+      console.log(chalk.dim('\nUsage:'));
+      console.log(chalk.dim('  /critic on    - Enable critic evaluation'));
+      console.log(chalk.dim('  /critic off   - Disable critic evaluation'));
+      console.log(chalk.dim('  /critic threshold 0.6 - Set confidence threshold'));
+    }
+  }
+  
+  private async confidence(args: string[]): Promise<void> {
+    // This would show the last confidence breakdown
+    // For now, just show a placeholder
+    console.log(chalk.bold('\nConfidence Indicators:'));
+    console.log(`  ${chalk.green('●')} 70-100%  High confidence`);
+    console.log(`  ${chalk.yellow('●')} 50-69%   Medium confidence`);
+    console.log(`  ${chalk.red('●')} 0-49%    Low confidence`);
+    console.log(`  ${chalk.dim('○')}         Not evaluated`);
+    
+    if (this.repl.lastConfidence) {
+      console.log(chalk.bold('\nLast Evaluation:'));
+      const conf = this.repl.lastConfidence;
+      const indicator = this.repl.getConfidenceIndicator(conf.overall);
+      console.log(`  Overall: ${indicator}`);
+      
+      if (conf.breakdown) {
+        console.log(chalk.dim('\n  Breakdown:'));
+        Object.entries(conf.breakdown).forEach(([key, value]) => {
+          const score = typeof value === 'number' ? value : 0;
+          const ind = this.repl.getConfidenceIndicator(score);
+          console.log(`    ${key}: ${ind}`);
+        });
+      }
+    }
   }
 }
 
