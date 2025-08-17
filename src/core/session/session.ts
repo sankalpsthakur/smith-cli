@@ -1,5 +1,13 @@
 import OpenAI from 'openai';
-import ora from 'ora';
+// Simple spinner fallback (ora compatibility issue in bundled version)
+const ora = (text: string) => ({
+  start: () => ({ 
+    stop: () => {}, 
+    succeed: (msg?: string) => console.log(msg || text),
+    fail: (msg?: string) => console.error(msg || text),
+    text 
+  })
+});
 import { runPlanningSession } from '../planning/planner.js';
 import { runSubAgents } from '../agents/orchestrator.js';
 import { loadMcpConfigs, startMcpTools, stopMcpTools } from '../mcp/manager.js';
@@ -8,9 +16,6 @@ import { ProviderRouter } from '../providers/router.js';
 import { runCritic } from '../critic/critic.js';
 import { aggregateConfidence } from '../confidence/score.js';
 import { EventBus } from '../hooks/bus.js';
-// import { render } from 'ink';
-// import React from 'react';
-// import { SessionApp } from '../../ui/SessionApp.js';
 
 export async function runInteractiveSession(params: {
   client: OpenAI | null;
@@ -20,6 +25,7 @@ export async function runInteractiveSession(params: {
   mcpConfigDir?: string;
   autoAdvance?: boolean;
   autoDelayMs?: number;
+  dangerouslySkipPermissions?: boolean;
 }) {
   const sessionId = Math.random().toString(36).slice(2, 10);
   const cfg = await loadSmithConfig();
@@ -35,26 +41,25 @@ export async function runInteractiveSession(params: {
     dryRun: params.dryRun,
   });
   let streamingLines: string[] = [];
-  // const ui = render(
-  //   React.createElement(SessionApp, {
-  //     plan,
-  //     onAdvance: () => {},
-  //     streamingLines,
-  //     mode: 'plan',
-  //   })
-  // );
   process.stdout.write('');
   await bus.emit({ type: 'plan:updated', sessionId });
 
-  // Critic gate on plan
-  const critic = await runCritic({
-    router,
-    model: params.model,
-    target: { kind: 'plan', content: JSON.stringify(plan) },
-    dryRun: params.dryRun,
-  });
-  const confidence = aggregateConfidence({ critic });
-  process.stdout.write(`\n--- CRITIC ---\n${JSON.stringify({ critic, confidence }, null, 2)}\n`);
+  // Critic gate on plan (skip if dangerous mode enabled)
+  let critic, confidence;
+  if (params.dangerouslySkipPermissions) {
+    console.log('\n⚠️  Critic validation skipped (dangerous mode enabled)');
+    critic = { overall: 1.0, breakdown: [] };
+    confidence = { overall: 1.0 };
+  } else {
+    critic = await runCritic({
+      router,
+      model: params.model,
+      target: { kind: 'plan', content: JSON.stringify(plan) },
+      dryRun: params.dryRun,
+    });
+    confidence = aggregateConfidence({ critic });
+    process.stdout.write(`\n--- CRITIC ---\n${JSON.stringify({ critic, confidence }, null, 2)}\n`);
+  }
   await bus.emit({ type: 'critic:scored', sessionId, scope: 'plan', score: critic.overall });
 
   // Toggling to execution
@@ -63,26 +68,10 @@ export async function runInteractiveSession(params: {
     await new Promise((r) => setTimeout(r, delay));
   } else {
     await new Promise<void>((resolve) => {
-      // ui.rerender(
-      //   React.createElement(SessionApp, {
-      //     plan,
-      //     onAdvance: resolve,
-      //     streamingLines,
-      //     mode: 'plan',
-      //   })
-      // );
       resolve();
     });
   }
   mode = 'execute';
-  // ui.rerender(
-  //   React.createElement(SessionApp, {
-  //     plan,
-  //     onAdvance: () => {},
-  //     streamingLines,
-  //     mode: 'execute',
-  //   })
-  // );
 
   // Phase 2: Execution (activate MCP tools now)
   const spinner = ora('Activating MCP tools for execution...').start();
@@ -102,20 +91,11 @@ export async function runInteractiveSession(params: {
       ],
       onToken: (t) => {
         streamingLines.push(t);
-        // ui.rerender(
-        //   React.createElement(SessionApp, {
-        //     plan,
-        //     onAdvance: () => {},
-        //     streamingLines,
-        //     mode: 'execute',
-        //   })
-        // );
       },
     });
   } finally {
     stopMcpTools(running);
     await bus.emit({ type: 'session:end', sessionId, success: true });
-    // ui.unmount();
   }
 }
 

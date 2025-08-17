@@ -53,7 +53,7 @@ export class Session extends EventEmitter {
     super();
     this.id = this.generateSessionId();
     this.config = {
-      model: 'gpt-4',
+      model: 'gemini-2.0-flash',  // Default to gemini-2.0-flash
       mcp: { enabled: true },
       streaming: { enabled: true, bufferSize: 1000 },
       critic: { enabled: true, threshold: 0.7 },

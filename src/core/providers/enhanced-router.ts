@@ -1,10 +1,12 @@
 import { EventEmitter } from 'events';
 import OpenAI from 'openai';
+import chalk from 'chalk';
 import { CircuitBreaker } from '../resilience/circuit-breaker.js';
 import { RetryManager } from '../resilience/retry-manager.js';
 import { ToolManager } from '../tools/tool-manager.js';
 import { ToolExecutor } from '../tools/tool-executor.js';
 import { MCPClient } from '../mcp/mcp-client.js';
+import { getUserFriendlyError, handleProviderError } from '../errors/error-messages.js';
 
 export interface ProviderConfig {
   name: string;
@@ -94,7 +96,7 @@ export class EnhancedProviderRouter extends EventEmitter {
   private retryManagers: Map<string, RetryManager> = new Map();
   private metrics: Map<string, ProviderMetrics> = new Map();
   private rateLimiters: Map<string, RateLimiter> = new Map();
-  private strategy: RoutingStrategy;
+  public strategy: RoutingStrategy;  // Make public for configuration
   private currentRoundRobinIndex: number = 0;
   private healthCheckIntervals: Map<string, NodeJS.Timeout> = new Map();
   private toolManager?: ToolManager;
@@ -178,6 +180,25 @@ export class EnhancedProviderRouter extends EventEmitter {
       throw new Error(`Unsupported provider type: ${config.type}`);
     }
 
+    // Resolve API key per provider type (Gemini uses GOOGLE_API_KEY)
+    const resolveApiKey = (): string | undefined => {
+      if (config.apiKey) return config.apiKey;
+      switch (config.type) {
+        case 'openai':
+          return process.env.OPENAI_API_KEY;
+        case 'anthropic':
+          return process.env.ANTHROPIC_API_KEY;
+        case 'gemini':
+          return process.env.GOOGLE_API_KEY || (process.env as any).google_api_key; // Support lowercase env var
+        case 'grok':
+          return process.env.XAI_API_KEY || process.env.GROK_API_KEY;
+        case 'azure':
+          return process.env.AZURE_OPENAI_API_KEY;
+        default:
+          return undefined;
+      }
+    };
+
     switch (config.type) {
       case 'openai':
       case 'anthropic':
@@ -185,17 +206,17 @@ export class EnhancedProviderRouter extends EventEmitter {
       case 'grok':
         // All use OpenAI SDK with different endpoints
         return new OpenAI({
-          apiKey: config.apiKey || process.env[`${config.type.toUpperCase()}_API_KEY`],
+          apiKey: resolveApiKey(),
           baseURL: config.endpoint || providerConfig!.baseURL,
           defaultHeaders: providerConfig!.headers
         });
 
       case 'azure':
         return new OpenAI({
-          apiKey: config.apiKey || process.env.AZURE_OPENAI_API_KEY,
+          apiKey: resolveApiKey(),
           baseURL: config.endpoint,
           defaultHeaders: {
-            'api-key': config.apiKey || process.env.AZURE_OPENAI_API_KEY
+            'api-key': resolveApiKey() as string
           }
         });
 
@@ -217,7 +238,8 @@ export class EnhancedProviderRouter extends EventEmitter {
     if (!provider) {
       const availableProviders = await this.getAvailableProviders(context);
       const registeredProviders = Array.from(this.providers.keys());
-      throw new Error(`No provider configured. Set API keys in environment variables.`);
+      const error = new Error('no provider');
+      throw new Error(getUserFriendlyError(error));
     }
 
     return this.executeWithProvider(provider, context);
@@ -390,16 +412,17 @@ export class EnhancedProviderRouter extends EventEmitter {
       metrics.lastSuccess = Date.now();
       metrics.availability = (metrics.requests - metrics.errors) / metrics.requests;
 
-      // Update token usage
-      if (result.usage) {
-        metrics.tokensUsed += result.usage.total_tokens || 0;
-        metrics.cost += this.estimateCost(providerName, result.usage.total_tokens || 0);
+      // Update token usage with null-safe access and provider-specific handling
+      const usage = this.extractUsageFromResponse(result, config.type);
+      if (usage && usage.total_tokens) {
+        metrics.tokensUsed += usage.total_tokens;
+        metrics.cost += this.estimateCost(providerName, usage.total_tokens);
       }
 
       this.emit('request:success', {
         provider: providerName,
         latency,
-        tokens: result.usage?.total_tokens
+        tokens: usage?.total_tokens
       });
 
       return result;
@@ -448,8 +471,9 @@ export class EnhancedProviderRouter extends EventEmitter {
       temperature: context.temperature
     };
     
-    // Add tools if available and not streaming
-    if (tools.length > 0 && !shouldStream) {
+    // Add tools if available (even in streaming mode for initial request)
+    // Tools will be available for the model to decide whether to use them
+    if (tools.length > 0) {
       request.tools = tools;
       request.tool_choice = 'auto';
     }
@@ -480,7 +504,7 @@ export class EnhancedProviderRouter extends EventEmitter {
               // Continue conversation with tool results
               const updatedMessages = [
                 ...context.messages,
-                response.choices[0].message,
+                response.choices?.[0]?.message ?? { role: 'assistant', content: '' },
                 ...toolResults
               ];
               
@@ -507,6 +531,39 @@ export class EnhancedProviderRouter extends EventEmitter {
       default:
         throw new Error(`Unsupported provider type: ${config.type}`);
     }
+  }
+
+  // Public health check APIs
+  async healthCheck(providerName: string, timeoutMs: number = 3000): Promise<boolean> {
+    const config = this.providers.get(providerName);
+    const client = this.clients.get(providerName);
+    if (!config || !client) return false;
+    try {
+      const providerConfig = PROVIDER_CONFIGS[config.type as keyof typeof PROVIDER_CONFIGS];
+      const defaultModel = providerConfig?.defaultModel || config.models[0];
+      const request: any = {
+        model: defaultModel,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 1,
+        temperature: 0
+      };
+      await Promise.race([
+        client.chat.completions.create(request),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), timeoutMs))
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async pingProviders(timeoutMs: number = 3000): Promise<Record<string, boolean>> {
+    const results: Record<string, boolean> = {};
+    const names = Array.from(this.providers.keys());
+    await Promise.all(names.map(async (name) => {
+      results[name] = await this.healthCheck(name, timeoutMs);
+    }));
+    return results;
   }
 
   private async callCustomProvider(client: any, context: RequestContext): Promise<any> {
@@ -590,6 +647,56 @@ export class EnhancedProviderRouter extends EventEmitter {
     }
   }
 
+  /**
+   * Extract usage information from provider response with null-safe access
+   */
+  private extractUsageFromResponse(result: any, providerType: string): { total_tokens?: number; prompt_tokens?: number; completion_tokens?: number } | null {
+    if (!result) return null;
+
+    try {
+      // Standard OpenAI format (works for most providers)
+      if (result.usage) {
+        return {
+          total_tokens: result.usage.total_tokens || 0,
+          prompt_tokens: result.usage.prompt_tokens || 0,
+          completion_tokens: result.usage.completion_tokens || 0
+        };
+      }
+
+      // Handle Gemini-specific response format
+      if (providerType === 'gemini' && result.usageMetadata) {
+        return {
+          total_tokens: (result.usageMetadata.promptTokenCount || 0) + (result.usageMetadata.candidatesTokenCount || 0),
+          prompt_tokens: result.usageMetadata.promptTokenCount || 0,
+          completion_tokens: result.usageMetadata.candidatesTokenCount || 0
+        };
+      }
+
+      // Handle Anthropic-specific response format
+      if (providerType === 'anthropic' && result.usage) {
+        return {
+          total_tokens: (result.usage.input_tokens || 0) + (result.usage.output_tokens || 0),
+          prompt_tokens: result.usage.input_tokens || 0,
+          completion_tokens: result.usage.output_tokens || 0
+        };
+      }
+
+      // Fallback: try to extract from choices[0] if available
+      if (result.choices && result.choices[0] && result.choices[0].usage) {
+        return {
+          total_tokens: result.choices[0].usage.total_tokens || 0,
+          prompt_tokens: result.choices[0].usage.prompt_tokens || 0,
+          completion_tokens: result.choices[0].usage.completion_tokens || 0
+        };
+      }
+
+      return null;
+    } catch (error) {
+      logger.warn({ error: error.message, providerType }, 'Failed to extract usage from response');
+      return null;
+    }
+  }
+
   // Utility methods
   private estimateTokens(context: RequestContext): number {
     // Simple estimation based on message length
@@ -621,6 +728,16 @@ export class EnhancedProviderRouter extends EventEmitter {
       return this.metrics.get(providerName);
     }
     return new Map(this.metrics);
+  }
+
+  // Expose a safe check for whether tools might be needed for a prompt
+  // This preserves encapsulation instead of accessing private fields directly
+  mightUseTools(promptText: string): boolean {
+    try {
+      return this.toolManager?.needsTools?.(promptText) ?? false;
+    } catch {
+      return false;
+    }
   }
 
   getProviders(): string[] {

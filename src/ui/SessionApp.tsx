@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState, memo } from 'react';
 import { Box, Text, useApp } from 'ink';
 
 export function SessionApp(props: {
@@ -23,6 +23,29 @@ export function SessionApp(props: {
     };
   }, []);
 
+  const PlanPanel = useMemo(() => {
+    const planText = JSON.stringify(props.plan, null, 2);
+    return (
+      <Box flexDirection="column" width="50%" paddingRight={1}>
+        <Text color="green">Plan</Text>
+        <Text>{planText}</Text>
+        <Text dimColor>{hint}</Text>
+      </Box>
+    );
+  }, [props.plan, hint]);
+
+  const StreamPanel = memo(function StreamPanelInner({ lines }: { lines: string[] }) {
+    const tail = useMemo(() => lines.slice(-20), [lines]);
+    return (
+      <Box flexDirection="column" width="50%" paddingLeft={1}>
+        <Text color="magenta">Execution Stream</Text>
+        {tail.map((l, i) => (
+          <Text key={i}>{l}</Text>
+        ))}
+      </Box>
+    );
+  });
+
   return (
     <Box flexDirection="column">
       <Box borderStyle="round" borderColor="cyan" padding={1} flexDirection="column">
@@ -32,17 +55,8 @@ export function SessionApp(props: {
         </Text>
       </Box>
       <Box marginTop={1}>
-        <Box flexDirection="column" width="50%" paddingRight={1}>
-          <Text color="green">Plan</Text>
-          <Text>{JSON.stringify(props.plan, null, 2)}</Text>
-          <Text dimColor>{hint}</Text>
-        </Box>
-        <Box flexDirection="column" width="50%" paddingLeft={1}>
-          <Text color="magenta">Execution Stream</Text>
-          {props.streamingLines.slice(-20).map((l, i) => (
-            <Text key={i}>{l}</Text>
-          ))}
-        </Box>
+        {PlanPanel}
+        <StreamPanel lines={props.streamingLines} />
       </Box>
     </Box>
   );

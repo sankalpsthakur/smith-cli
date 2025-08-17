@@ -34,6 +34,7 @@ export async function runSubAgents(params: {
   agents?: SubAgentSpec[];
   turns?: number;
   dryRun?: boolean;
+  progressCallback?: (agent: string, turn: number, totalTurns: number) => void;
 }): Promise<OrchestrationResult> {
   const goal = params.prompt || 'Build a small CLI feature.';
   const agents = params.agents || DEFAULT_AGENTS;
@@ -43,6 +44,7 @@ export async function runSubAgents(params: {
 
   for (let t = 0; t < turns; t++) {
     for (const agent of agents) {
+      params.progressCallback?.(agent.name, t + 1, turns);
       const content = await chatComplete({
         client: params.client,
         model: params.model,

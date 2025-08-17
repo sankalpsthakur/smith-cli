@@ -85,7 +85,7 @@ export class TokenTracker extends EventEmitter {
       };
     }
 
-    const providerMetrics = this.metrics.byProvider[usage.provider];
+    const providerMetrics = this.metrics.byProvider[usage.provider]!;
     providerMetrics.tokens += usage.tokens;
     providerMetrics.cost += usage.cost;
 
@@ -97,8 +97,8 @@ export class TokenTracker extends EventEmitter {
       };
     }
 
-    providerMetrics.models[usage.model].tokens += usage.tokens;
-    providerMetrics.models[usage.model].cost += usage.cost;
+    providerMetrics.models[usage.model]!.tokens += usage.tokens;
+    providerMetrics.models[usage.model]!.cost += usage.cost;
 
     // Update agent metrics if specified
     if (usage.agent) {
@@ -125,11 +125,14 @@ export class TokenTracker extends EventEmitter {
   }
 
   private checkThresholds(): void {
+    if (this.usage.length === 0) return;
+
     // Cost threshold warnings
     const costThresholds = [1, 5, 10, 25, 50, 100];
+    const lastUsage = this.usage[this.usage.length - 1];
     for (const threshold of costThresholds) {
       if (this.metrics.totalCost >= threshold && 
-          this.metrics.totalCost - this.usage[this.usage.length - 1].cost < threshold) {
+          this.metrics.totalCost - lastUsage.cost < threshold) {
         this.emit('threshold:cost', {
           threshold,
           current: this.metrics.totalCost
@@ -141,7 +144,7 @@ export class TokenTracker extends EventEmitter {
     const tokenThresholds = [10000, 50000, 100000, 500000, 1000000];
     for (const threshold of tokenThresholds) {
       if (this.metrics.total >= threshold && 
-          this.metrics.total - this.usage[this.usage.length - 1].tokens < threshold) {
+          this.metrics.total - lastUsage.tokens < threshold) {
         this.emit('threshold:tokens', {
           threshold,
           current: this.metrics.total

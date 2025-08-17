@@ -84,17 +84,7 @@ export class MCPClient extends EventEmitter {
       let transport;
 
       if (config.command) {
-        // Stdio transport for local servers
-        const proc = spawn(config.command, config.args || [], {
-          env: { 
-            ...process.env, 
-            ...config.env,
-            NODE_NO_WARNINGS: '1'  // Suppress Node.js warnings
-          },
-          cwd: config.cwd,
-          stdio: ['pipe', 'ignore', 'ignore'],  // Ignore stdout and stderr from MCP servers
-        });
-
+        // Stdio transport for local servers (let transport manage the process lifecycle)
         transport = new StdioClientTransport({
           command: config.command,
           args: config.args,
@@ -151,16 +141,18 @@ export class MCPClient extends EventEmitter {
       this.discoveredTools.set(serverName, tools);
       this.serverStatuses.set(serverName, MCPServerStatus.CONNECTED);
       this.emit('serverStatusChanged', serverName, MCPServerStatus.CONNECTED);
-      
-      // Silently succeed - no need to log
+      // no logs
     } catch (error: any) {
       this.serverStatuses.set(serverName, MCPServerStatus.DISCONNECTED);
       this.emit('serverStatusChanged', serverName, MCPServerStatus.DISCONNECTED);
       
-      logger.error(
-        { serverName, error: error.message },
-        'Failed to connect to MCP server'
-      );
+      // Log connection failures for debugging
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.error(chalk.yellow(`⚠️  Failed to connect to MCP server '${serverName}': ${errorMessage}`));
+      
+      if (process.env.SMITH_DEBUG) {
+        console.error(chalk.gray('Full error details:'), error);
+      }
     }
   }
 
@@ -195,15 +187,31 @@ export class MCPClient extends EventEmitter {
   ): Promise<any> {
     const tools = this.discoveredTools.get(serverName);
     if (!tools) {
-      throw new Error(`Server ${serverName} not found`);
+      const availableServers = Array.from(this.discoveredTools.keys()).join(', ');
+      throw new Error(
+        `MCP server '${serverName}' not found or not connected. ` +
+        `Available servers: ${availableServers || 'none'}. ` +
+        `Check your MCP configuration and ensure servers are running.`
+      );
     }
 
     const tool = tools.find(t => t.name === toolName);
     if (!tool) {
-      throw new Error(`Tool ${toolName} not found in server ${serverName}`);
+      const availableTools = tools.map(t => t.name).join(', ');
+      throw new Error(
+        `Tool '${toolName}' not found in server '${serverName}'. ` +
+        `Available tools: ${availableTools || 'none'}`
+      );
     }
 
-    return await tool.execute(params);
+    try {
+      return await tool.execute(params);
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Failed to execute tool '${toolName}' from server '${serverName}': ${errorMessage}`
+      );
+    }
   }
 
   async disconnect(): Promise<void> {

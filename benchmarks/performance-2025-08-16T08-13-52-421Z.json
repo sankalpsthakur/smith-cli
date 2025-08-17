@@ -1,0 +1,101 @@
+{
+  "timestamp": "2025-08-16T08:13:49.484Z",
+  "bundleSize": {
+    "totalSize": 310153,
+    "totalSizeKB": "302.88",
+    "files": {
+      "-66MOLERV.js": 7527,
+      "-X7FTTFEF.cjs": 7638,
+      "chunk-4CFZGWV4.js": 4330,
+      "chunk-5I7WCM46.js": 1371,
+      "chunk-7ENNYC2S.cjs": 374,
+      "chunk-AGHOGWX6.js": 3953,
+      "chunk-C5NW4QRJ.js": 9447,
+      "chunk-EEZRBU7H.cjs": 514,
+      "chunk-LTXGT2PS.cjs": 5153,
+      "chunk-MUAKS5JW.js": 2325,
+      "chunk-NPXWN346.cjs": 2946,
+      "chunk-OAAZUYGN.cjs": 2372,
+      "chunk-OZBTNWJM.cjs": 4346,
+      "chunk-R3NIFPD4.cjs": 9565,
+      "chunk-RR3CRJXX.js": 301,
+      "chunk-UCH7TGTH.js": 2879,
+      "chunk-WR3TBXZF.js": 5016,
+      "chunk-Y2HU2KHP.js": 393,
+      "chunk-YCCSY6VJ.cjs": 4420,
+      "chunk-ZKWEQB7S.cjs": 1378,
+      "cli.cjs": 418,
+      "cli.d.cts": 20,
+      "cli.d.ts": 20,
+      "cli.js": 403,
+      "commands-COFFS5G6.js": 2725,
+      "commands-HIGEVQF7.cjs": 2883,
+      "diagnose-H5XZOMTV.cjs": 24273,
+      "diagnose-W2NGZ22A.js": 24130,
+      "global-handler-IHNNNPWF.js": 103,
+      "global-handler-PZRKPL6Q.cjs": 413,
+      "interactive-KLRSO2NS.js": 84000,
+      "interactive-SDIOAWMR.cjs": 85143,
+      "lazy-loader-5YIFRTO6.js": 236,
+      "lazy-loader-6QEBHNCQ.cjs": 1366,
+      "logger-ME4MMQTQ.js": 46,
+      "logger-S3MAR6WT.cjs": 151,
+      "manager-FSG3KPFM.cjs": 485,
+      "manager-SYM726KJ.js": 114,
+      "openai-IMVIBDKL.js": 98,
+      "openai-UUWWBSAN.cjs": 477,
+      "orchestrator-AQII2HV7.js": 1128,
+      "orchestrator-RG57VI5E.cjs": 1144,
+      "planner-6EIMMNQV.cjs": 195,
+      "planner-EZYTD2E2.js": 80,
+      "resolver-DKC44OFT.cjs": 291,
+      "resolver-L2XKZK3P.js": 91,
+      "session-AXPO234A.cjs": 1727,
+      "session-BV36OUUI.js": 1745
+    },
+    "fileCount": 48
+  },
+  "startupTimes": [
+    69.401625,
+    69.862791,
+    64.85500000000002,
+    62.83737500000001,
+    68.88341600000001,
+    65.00500000000005,
+    78.31624999999997,
+    79.93054200000006,
+    71.11979099999996,
+    108.71249999999998
+  ],
+  "memoryUsage": [],
+  "commandTimes": {
+    "version": {
+      "average": 90.80581659999999,
+      "times": [
+        76.49658299999999,
+        84.43949999999995,
+        136.1400829999999,
+        78.61729200000013,
+        78.33562499999994
+      ],
+      "min": 76.49658299999999,
+      "max": 136.1400829999999
+    }
+  },
+  "summary": {
+    "bundleOptimization": {
+      "totalSizeKB": "302.88",
+      "fileCount": 48,
+      "chunked": true
+    },
+    "startupPerformance": {
+      "averageMs": "73.89",
+      "medianMs": "69.86",
+      "standardDeviation": "12.73",
+      "performanceGrade": "A+"
+    },
+    "memoryEfficiency": {
+      "optimized": true
+    }
+  }
+}

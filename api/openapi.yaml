@@ -1,0 +1,854 @@
+openapi: 3.1.0
+info:
+  title: Smith CLI LLM Provider API
+  version: 1.0.0
+  description: |
+    Unified API specification for interacting with multiple LLM providers
+    through the Smith CLI system. This API provides a consistent interface
+    for chat completions, streaming, embeddings, and tool calling across
+    OpenAI, Anthropic, Google, and Azure providers.
+  contact:
+    email: api@smith-cli.dev
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local development server
+  - url: https://api.smith-cli.dev/v1
+    description: Production API server
+
+tags:
+  - name: Chat
+    description: Chat completion operations
+  - name: Streaming
+    description: Streaming chat operations
+  - name: Embeddings
+    description: Text embedding operations
+  - name: Models
+    description: Model information and capabilities
+  - name: Tools
+    description: Tool/function calling operations
+  - name: Providers
+    description: Provider management
+
+paths:
+  /providers:
+    get:
+      operationId: listProviders
+      summary: List available providers
+      tags: [Providers]
+      responses:
+        '200':
+          description: List of available providers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  providers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProviderInfo'
+
+  /providers/{provider}/validate:
+    post:
+      operationId: validateProvider
+      summary: Validate provider credentials
+      tags: [Providers]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderConfig'
+      responses:
+        '200':
+          description: Validation successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid:
+                    type: boolean
+                  message:
+                    type: string
+        '401':
+          $ref: '#/components/responses/AuthenticationError'
+
+  /providers/{provider}/models:
+    get:
+      operationId: listModels
+      summary: List available models for a provider
+      tags: [Models]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderType'
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: List of available models
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ModelInfo'
+        '401':
+          $ref: '#/components/responses/AuthenticationError'
+
+  /providers/{provider}/models/{model}/capabilities:
+    get:
+      operationId: getModelCapabilities
+      summary: Get capabilities for a specific model
+      tags: [Models]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderType'
+        - name: model
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Model capabilities
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelCapabilities'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+
+  /chat/completions:
+    post:
+      operationId: createChatCompletion
+      summary: Create a chat completion
+      tags: [Chat]
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatCompletionRequest'
+      responses:
+        '200':
+          description: Chat completion response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatCompletionResponse'
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/StreamChunk'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/AuthenticationError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+
+  /embeddings:
+    post:
+      operationId: createEmbeddings
+      summary: Create embeddings for text
+      tags: [Embeddings]
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmbeddingRequest'
+      responses:
+        '200':
+          description: Embedding response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmbeddingResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/AuthenticationError'
+
+  /tools:
+    get:
+      operationId: listTools
+      summary: List registered tools
+      tags: [Tools]
+      responses:
+        '200':
+          description: List of available tools
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tools:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ToolDefinition'
+
+    post:
+      operationId: registerTool
+      summary: Register a new tool
+      tags: [Tools]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolDefinition'
+      responses:
+        '201':
+          description: Tool registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolDefinition'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+
+  /tools/{name}/execute:
+    post:
+      operationId: executeTool
+      summary: Execute a tool
+      tags: [Tools]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                arguments:
+                  type: object
+                  additionalProperties: true
+              required: [arguments]
+      responses:
+        '200':
+          description: Tool execution result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolResult'
+        '404':
+          description: Tool not found
+        '500':
+          description: Tool execution error
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Provider-specific API key
+
+  schemas:
+    ProviderType:
+      type: string
+      enum:
+        - openai
+        - anthropic
+        - google
+        - azure
+        - cohere
+        - huggingface
+        - replicate
+        - custom
+
+    ProviderInfo:
+      type: object
+      required: [type, name, available]
+      properties:
+        type:
+          $ref: '#/components/schemas/ProviderType'
+        name:
+          type: string
+        available:
+          type: boolean
+        configured:
+          type: boolean
+        capabilities:
+          type: array
+          items:
+            type: string
+            enum: [chat, streaming, embeddings, tools, vision]
+
+    ProviderConfig:
+      type: object
+      required: [provider]
+      properties:
+        provider:
+          $ref: '#/components/schemas/ProviderType'
+        apiKey:
+          type: string
+          format: password
+        baseUrl:
+          type: string
+          format: uri
+        organizationId:
+          type: string
+        projectId:
+          type: string
+        region:
+          type: string
+        apiVersion:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        timeout:
+          type: integer
+          minimum: 0
+        maxRetries:
+          type: integer
+          minimum: 0
+        retryDelay:
+          type: integer
+          minimum: 0
+        proxy:
+          type: string
+          format: uri
+
+    MessageRole:
+      type: string
+      enum: [system, user, assistant, tool, function]
+
+    TextContent:
+      type: object
+      required: [type, text]
+      properties:
+        type:
+          type: string
+          const: text
+        text:
+          type: string
+
+    ImageContent:
+      type: object
+      required: [type, image]
+      properties:
+        type:
+          type: string
+          const: image
+        image:
+          type: string
+          description: Base64 encoded image or URL
+        mimeType:
+          type: string
+
+    ToolCallContent:
+      type: object
+      required: [type, toolCalls]
+      properties:
+        type:
+          type: string
+          const: tool_call
+        toolCalls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolCall'
+
+    ToolResultContent:
+      type: object
+      required: [type, toolCallId, result]
+      properties:
+        type:
+          type: string
+          const: tool_result
+        toolCallId:
+          type: string
+        result:
+          type: object
+        isError:
+          type: boolean
+
+    MessageContent:
+      oneOf:
+        - $ref: '#/components/schemas/TextContent'
+        - $ref: '#/components/schemas/ImageContent'
+        - $ref: '#/components/schemas/ToolCallContent'
+        - $ref: '#/components/schemas/ToolResultContent'
+
+    Message:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          $ref: '#/components/schemas/MessageRole'
+        content:
+          oneOf:
+            - type: string
+            - $ref: '#/components/schemas/MessageContent'
+            - type: array
+              items:
+                $ref: '#/components/schemas/MessageContent'
+        name:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        timestamp:
+          type: string
+          format: date-time
+        tokenCount:
+          type: integer
+
+    JsonSchema:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [object, array, string, number, boolean, 'null']
+        properties:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/JsonSchema'
+        items:
+          $ref: '#/components/schemas/JsonSchema'
+        required:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        enum:
+          type: array
+        default: {}
+        minimum:
+          type: number
+        maximum:
+          type: number
+        pattern:
+          type: string
+        format:
+          type: string
+        additionalProperties:
+          oneOf:
+            - type: boolean
+            - $ref: '#/components/schemas/JsonSchema'
+
+    ToolDefinition:
+      type: object
+      required: [name, description, parameters]
+      properties:
+        name:
+          type: string
+          pattern: '^[a-zA-Z0-9_-]+$'
+        description:
+          type: string
+        parameters:
+          $ref: '#/components/schemas/JsonSchema'
+        returnsStream:
+          type: boolean
+        metadata:
+          type: object
+          additionalProperties: true
+
+    ToolCall:
+      type: object
+      required: [id, name, arguments, type]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        arguments:
+          type: object
+          additionalProperties: true
+        type:
+          type: string
+          enum: [tool, function]
+
+    ToolResult:
+      type: object
+      required: [toolCallId, result]
+      properties:
+        toolCallId:
+          type: string
+        result:
+          type: object
+        isError:
+          type: boolean
+        errorMessage:
+          type: string
+        executionTime:
+          type: integer
+          description: Execution time in milliseconds
+
+    ToolChoiceStrategy:
+      oneOf:
+        - type: string
+          enum: [auto, none, required]
+        - type: object
+          required: [type, name]
+          properties:
+            type:
+              type: string
+              const: specific
+            name:
+              type: string
+
+    ResponseFormat:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [text, json, json_schema]
+        schema:
+          $ref: '#/components/schemas/JsonSchema'
+
+    ChatCompletionRequest:
+      type: object
+      required: [provider, model, messages]
+      properties:
+        provider:
+          $ref: '#/components/schemas/ProviderType'
+        model:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+          minItems: 1
+        temperature:
+          type: number
+          minimum: 0
+          maximum: 2
+          default: 0.7
+        maxTokens:
+          type: integer
+          minimum: 1
+        topP:
+          type: number
+          minimum: 0
+          maximum: 1
+        topK:
+          type: integer
+          minimum: 1
+        frequencyPenalty:
+          type: number
+          minimum: -2
+          maximum: 2
+        presencePenalty:
+          type: number
+          minimum: -2
+          maximum: 2
+        stopSequences:
+          type: array
+          items:
+            type: string
+        tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolDefinition'
+        toolChoice:
+          $ref: '#/components/schemas/ToolChoiceStrategy'
+        stream:
+          type: boolean
+          default: false
+        responseFormat:
+          $ref: '#/components/schemas/ResponseFormat'
+        seed:
+          type: integer
+        user:
+          type: string
+        providerOptions:
+          type: object
+          additionalProperties: true
+
+    FinishReason:
+      type: string
+      enum: [stop, length, tool_calls, content_filter, error, cancelled]
+
+    TokenUsage:
+      type: object
+      required: [promptTokens, completionTokens, totalTokens]
+      properties:
+        promptTokens:
+          type: integer
+        completionTokens:
+          type: integer
+        totalTokens:
+          type: integer
+        cost:
+          type: object
+          properties:
+            prompt:
+              type: number
+            completion:
+              type: number
+            total:
+              type: number
+            currency:
+              type: string
+
+    ChatCompletionResponse:
+      type: object
+      required: [id, model, message, finishReason, created]
+      properties:
+        id:
+          type: string
+        model:
+          type: string
+        message:
+          $ref: '#/components/schemas/Message'
+        usage:
+          $ref: '#/components/schemas/TokenUsage'
+        finishReason:
+          $ref: '#/components/schemas/FinishReason'
+        systemFingerprint:
+          type: string
+        created:
+          type: string
+          format: date-time
+        metadata:
+          type: object
+          additionalProperties: true
+
+    StreamChunk:
+      type: object
+      required: [id, index, delta]
+      properties:
+        id:
+          type: string
+        index:
+          type: integer
+        delta:
+          type: object
+          properties:
+            role:
+              $ref: '#/components/schemas/MessageRole'
+            content:
+              type: string
+            toolCalls:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  arguments:
+                    type: object
+                  type:
+                    type: string
+        finishReason:
+          $ref: '#/components/schemas/FinishReason'
+        usage:
+          $ref: '#/components/schemas/TokenUsage'
+
+    EmbeddingRequest:
+      type: object
+      required: [provider, model, input]
+      properties:
+        provider:
+          $ref: '#/components/schemas/ProviderType'
+        model:
+          type: string
+        input:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        encodingFormat:
+          type: string
+          enum: [float, base64]
+          default: float
+        dimensions:
+          type: integer
+          minimum: 1
+        user:
+          type: string
+
+    EmbeddingResponse:
+      type: object
+      required: [embeddings, model, usage, created]
+      properties:
+        embeddings:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+        model:
+          type: string
+        usage:
+          $ref: '#/components/schemas/TokenUsage'
+        created:
+          type: string
+          format: date-time
+
+    ModelCapabilities:
+      type: object
+      required: [maxTokens, maxOutputTokens, supportsFunctions, supportsStreaming]
+      properties:
+        maxTokens:
+          type: integer
+          description: Maximum context window size
+        maxOutputTokens:
+          type: integer
+          description: Maximum output tokens
+        supportsFunctions:
+          type: boolean
+          description: Whether the model supports tool/function calling
+        supportsStreaming:
+          type: boolean
+          description: Whether the model supports streaming
+        supportsVision:
+          type: boolean
+          description: Whether the model supports vision (images)
+        supportsJsonMode:
+          type: boolean
+          description: Whether the model supports JSON mode
+        supportedMimeTypes:
+          type: array
+          items:
+            type: string
+          description: Supported MIME types for multimodal input
+        pricing:
+          type: object
+          properties:
+            input:
+              type: number
+            output:
+              type: number
+            currency:
+              type: string
+        knowledgeCutoff:
+          type: string
+          format: date
+        providerCapabilities:
+          type: object
+          additionalProperties: true
+
+    ModelInfo:
+      type: object
+      required: [id, name, capabilities, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        capabilities:
+          $ref: '#/components/schemas/ModelCapabilities'
+        isDefault:
+          type: boolean
+        status:
+          type: string
+          enum: [available, deprecated, preview, unavailable]
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        provider:
+          $ref: '#/components/schemas/ProviderType'
+        details:
+          type: object
+          additionalProperties: true
+
+  responses:
+    AuthenticationError:
+      description: Authentication failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: AUTH_ERROR
+            message: Invalid API key
+            provider: openai
+
+    RateLimitError:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - type: object
+                properties:
+                  retryAfter:
+                    type: integer
+                    description: Seconds to wait before retrying
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait before retrying
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+          description: Rate limit ceiling
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+          description: Remaining requests
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+          description: Unix timestamp when limit resets
+
+    InvalidRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INVALID_REQUEST
+            message: Invalid request parameters
+
+    ModelNotFound:
+      description: Model not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: MODEL_NOT_FOUND
+            message: Model 'gpt-5' not found
+            provider: openai

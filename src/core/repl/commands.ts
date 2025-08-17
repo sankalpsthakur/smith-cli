@@ -12,6 +12,7 @@ export class Commands extends BaseCommandRegistry {
   private repl: any;
 
   constructor(repl: any) {
+    super();
     this.repl = repl;
     this.registerCommands();
   }

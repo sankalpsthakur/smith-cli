@@ -103,7 +103,8 @@ export class UnifiedToolManager extends EventEmitter {
   }
 
   /**
-   * Normalize tool schema to ensure compatibility
+   * Normalize tool schema to ensure compatibility across all providers
+   * Based on Qwen Code's approach to parameter conversion
    */
   private normalizeSchema(schema: any): any {
     if (!schema) {
@@ -114,12 +115,90 @@ export class UnifiedToolManager extends EventEmitter {
       };
     }
 
-    return {
-      type: schema.type || 'object',
-      properties: schema.properties || {},
-      required: schema.required || [],
-      ...(schema.description && { description: schema.description })
+    // Deep clone to avoid modifying original
+    const normalized = JSON.parse(JSON.stringify(schema));
+    
+    // Ensure proper structure
+    const result = {
+      type: normalized.type || 'object',
+      properties: normalized.properties || {},
+      required: normalized.required || [],
+      ...(normalized.description && { description: normalized.description })
     };
+
+    // Recursively normalize properties to ensure JSON Schema compatibility
+    result.properties = this.normalizeSchemaProperties(result.properties);
+
+    return result;
+  }
+
+  /**
+   * Recursively normalize schema properties for cross-provider compatibility
+   */
+  private normalizeSchemaProperties(properties: Record<string, any>): Record<string, any> {
+    const normalized: Record<string, any> = {};
+
+    for (const [key, value] of Object.entries(properties)) {
+      if (typeof value !== 'object' || value === null) {
+        normalized[key] = value;
+        continue;
+      }
+
+      const normalizedValue: Record<string, any> = { ...value };
+
+      // Normalize type field (similar to Qwen's convertGeminiParametersToOpenAI)
+      if (normalizedValue.type && typeof normalizedValue.type === 'string') {
+        const lowerType = normalizedValue.type.toLowerCase();
+        switch (lowerType) {
+          case 'integer':
+            normalizedValue.type = 'integer';
+            break;
+          case 'number':
+          case 'float':
+          case 'double':
+            normalizedValue.type = 'number';
+            break;
+          case 'string':
+          case 'text':
+            normalizedValue.type = 'string';
+            break;
+          case 'boolean':
+          case 'bool':
+            normalizedValue.type = 'boolean';
+            break;
+          case 'array':
+            normalizedValue.type = 'array';
+            // Recursively normalize array items
+            if (normalizedValue.items) {
+              normalizedValue.items = this.normalizeSchemaProperties({ items: normalizedValue.items }).items;
+            }
+            break;
+          case 'object':
+            normalizedValue.type = 'object';
+            // Recursively normalize object properties
+            if (normalizedValue.properties) {
+              normalizedValue.properties = this.normalizeSchemaProperties(normalizedValue.properties);
+            }
+            break;
+          default:
+            normalizedValue.type = lowerType;
+        }
+      }
+
+      // Handle nested objects
+      if (normalizedValue.properties) {
+        normalizedValue.properties = this.normalizeSchemaProperties(normalizedValue.properties);
+      }
+
+      // Handle array items
+      if (normalizedValue.items && typeof normalizedValue.items === 'object') {
+        normalizedValue.items = this.normalizeSchemaProperties({ items: normalizedValue.items }).items;
+      }
+
+      normalized[key] = normalizedValue;
+    }
+
+    return normalized;
   }
 
   /**
@@ -433,29 +512,58 @@ export class UnifiedToolManager extends EventEmitter {
 
   /**
    * Format tool results for sending back to the provider
+   * Enhanced based on Qwen Code's approach to handle provider-specific formats
    */
   formatToolResults(results: ToolResult[], provider: string): any[] {
     if (provider === 'anthropic') {
       return results.map(result => ({
         type: 'tool_result',
         tool_use_id: result.tool_call_id,
-        content: result.content
+        content: result.content,
+        ...(result.error && { is_error: true })
       }));
     }
     
     if (provider === 'gemini') {
-      return results.map(result => ({
-        functionResponse: {
-          name: result.tool_call_id,
-          response: {
-            content: result.content
-          }
+      // Gemini expects functionResponse format with specific structure
+      return results.map(result => {
+        // Parse the tool call ID to extract function name if needed
+        const toolName = result.name || result.tool_call_id;
+        
+        try {
+          // Try to parse content as JSON for structured responses
+          const parsedContent = typeof result.content === 'string' 
+            ? JSON.parse(result.content) 
+            : result.content;
+          
+          return {
+            functionResponse: {
+              name: toolName,
+              response: parsedContent
+            }
+          };
+        } catch {
+          // If parsing fails, use content as-is
+          return {
+            functionResponse: {
+              name: toolName,
+              response: {
+                result: result.content
+              }
+            }
+          };
         }
-      }));
+      });
     }
     
-    // Standard format for OpenAI, Grok, and others
-    return results;
+    // Standard OpenAI format for OpenAI, Grok, and others
+    // Return as tool messages for continuation
+    return results.map(result => ({
+      role: 'tool',
+      tool_call_id: result.tool_call_id,
+      content: result.content,
+      name: result.name
+    }));
   }
 
   // ===== UTILITY METHODS =====

@@ -2,7 +2,7 @@
   "mcpServers": {
     "filesystem": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp/smith-test"],
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/sankalpthakur/Projects/Projects - Emtribe/smith"],
       "trust": false
     },
     "memory": {

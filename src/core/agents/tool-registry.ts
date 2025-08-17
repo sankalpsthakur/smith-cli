@@ -67,7 +67,7 @@ export class ToolRegistry extends EventEmitter {
       name: 'code-formatter',
       description: 'Format code according to style guides',
       category: 'shared',
-      execute: async (params) => {
+      execute: async () => {
         // Implementation would format code
         return { formatted: true };
       }
@@ -77,7 +77,7 @@ export class ToolRegistry extends EventEmitter {
       name: 'dependency-installer',
       description: 'Install project dependencies',
       category: 'shared',
-      execute: async (params) => {
+      execute: async () => {
         // Implementation would install dependencies
         return { installed: true };
       }
@@ -87,7 +87,7 @@ export class ToolRegistry extends EventEmitter {
       name: 'git-helper',
       description: 'Git operations helper',
       category: 'shared',
-      execute: async (params) => {
+      execute: async () => {
         // Implementation would handle git operations
         return { success: true };
       }

@@ -86,7 +86,7 @@ export class TokenAccumulator extends EventEmitter {
   }
 
   private finalizeFunctionCalls(): void {
-    for (const [index, call] of this.functionCallsInProgress) {
+    for (const [, call] of this.functionCallsInProgress) {
       if (call.id && call.name) {
         // Parse arguments if they're valid JSON
         let parsedArgs: any = {};

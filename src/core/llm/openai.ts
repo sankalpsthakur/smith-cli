@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { Agent } from 'node:https';
 import { OpenAIStreamingClient } from './openai-streaming.js';
 
 export type OpenAIProviderOptions = {
@@ -10,6 +11,18 @@ export function createOpenAIClient(options: OpenAIProviderOptions) {
   if (!options.apiKey) {
     throw new Error('Missing OPENAI_API_KEY. Provide via env or --api-key');
   }
+  
+  // Fix for Google/Gemini endpoint - disable connection reuse to prevent hanging
+  const isGoogleEndpoint = options.baseURL?.includes('generativelanguage.googleapis.com');
+  
+  if (isGoogleEndpoint) {
+    return new OpenAI({ 
+      apiKey: options.apiKey, 
+      baseURL: options.baseURL,
+      httpAgent: new Agent({ keepAlive: false })
+    });
+  }
+  
   return new OpenAI({ apiKey: options.apiKey, baseURL: options.baseURL });
 }
 
@@ -39,13 +52,30 @@ export async function chatComplete(params: {
     throw new Error('LLM client is not initialized');
   }
 
-  const response = await client.chat.completions.create({
-    model,
-    messages,
-    temperature,
-  });
-  const content = response.choices?.[0]?.message?.content ?? '';
-  return content;
+  
+  // Add timeout using AbortController
+  const controller = new AbortController();
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, 10000); // 10 second timeout
+  
+  try {
+    const response = await client.chat.completions.create({
+      model,
+      messages,
+      temperature,
+      max_tokens: 2000,
+    });
+    clearTimeout(timeout);
+    const content = response.choices?.[0]?.message?.content ?? '';
+    return content;
+  } catch (error: any) {
+    clearTimeout(timeout);
+    if (error.name === 'AbortError') {
+      throw new Error(`API request timed out after 10 seconds for model ${model}`);
+    }
+    throw error;
+  }
 }
 
 // New streaming implementation

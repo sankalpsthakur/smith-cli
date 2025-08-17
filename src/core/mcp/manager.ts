@@ -18,7 +18,19 @@ export class MCPManager {
   async initialize(): Promise<void> {
     // Load configuration
     await this.loadConfiguration();
-    
+
+    // Ensure filesystem server target path exists if configured
+    try {
+      for (const [name, cfg] of Object.entries(this.servers)) {
+        if (name === 'filesystem' && Array.isArray(cfg.args) && cfg.args.length >= 2) {
+          const targetDir = cfg.args[cfg.args.length - 1];
+          try {
+            await fs.mkdir(targetDir, { recursive: true });
+          } catch {}
+        }
+      }
+    } catch {}
+
     // Start discovery
     if (Object.keys(this.servers).length > 0) {
       await this.mcpClient.discoverTools(this.servers);

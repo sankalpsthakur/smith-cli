@@ -39,11 +39,11 @@ export class AgentLoader {
   }
 
   async loadProjectAgents(): Promise<AgentConfig[]> {
-    return this.loadAgentsFromDirectory(this.projectAgentsDir, 'project');
+    return this.loadAgentsFromDirectory(this.projectAgentsDir);
   }
 
   async loadUserAgents(): Promise<AgentConfig[]> {
-    return this.loadAgentsFromDirectory(this.userAgentsDir, 'user');
+    return this.loadAgentsFromDirectory(this.userAgentsDir);
   }
 
   async loadAllAgents(): Promise<AgentConfig[]> {
@@ -68,7 +68,7 @@ export class AgentLoader {
     return Array.from(agentMap.values());
   }
 
-  private async loadAgentsFromDirectory(dir: string, scope: 'project' | 'user'): Promise<AgentConfig[]> {
+  private async loadAgentsFromDirectory(dir: string): Promise<AgentConfig[]> {
     const agents: AgentConfig[] = [];
 
     try {
@@ -204,8 +204,8 @@ export class AgentLoader {
 
   async listAgents(): Promise<{ project: AgentFile[], user: AgentFile[] }> {
     const [projectFiles, userFiles] = await Promise.all([
-      this.listAgentsInDirectory(this.projectAgentsDir, 'project'),
-      this.listAgentsInDirectory(this.userAgentsDir, 'user')
+      this.listAgentsInDirectory(this.projectAgentsDir),
+      this.listAgentsInDirectory(this.userAgentsDir)
     ]);
 
     return {
@@ -214,7 +214,7 @@ export class AgentLoader {
     };
   }
 
-  private async listAgentsInDirectory(dir: string, scope: 'project' | 'user'): Promise<AgentFile[]> {
+  private async listAgentsInDirectory(dir: string): Promise<AgentFile[]> {
     const agents: AgentFile[] = [];
 
     try {

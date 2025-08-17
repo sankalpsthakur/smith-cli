@@ -392,12 +392,7 @@ export class ContextCompressor extends EventEmitter {
     return `${userMessages} user messages, ${assistantMessages} assistant responses, ${functionCalls} function calls`;
   }
 
-  private async selectStrategy(messages: Message[]): Promise<CompressionStrategy> {
-    // Analyze messages to select best strategy
-    const tokenCount = this.countTokens(messages);
-    const maxTokens = this.config.maxTokens!;
-    const compressionRatio = tokenCount / maxTokens;
-
+  private async selectStrategy(_messages: Message[]): Promise<CompressionStrategy> {
     // Default to hybrid strategy
     return this.strategies.get('hybrid')!;
   }

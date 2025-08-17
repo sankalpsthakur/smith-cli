@@ -1,0 +1,237 @@
+{
+  "simple_math": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "2 + 2 equals 4."
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 8,
+      "candidatesTokenCount": 6,
+      "totalTokenCount": 14
+    }
+  },
+  "greeting": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Hello! How can I assist you today?"
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  },
+  "tool_call_calculate": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "calculate",
+                "args": {
+                  "expression": "25 * 4"
+                }
+              }
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  },
+  "tool_call_weather": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "get_weather",
+                "args": {
+                  "location": "New York, NY",
+                  "unit": "fahrenheit"
+                }
+              }
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  },
+  "parallel_tool_calls": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "name": "get_stock_price",
+                "args": {
+                  "symbol": "AAPL"
+                }
+              }
+            },
+            {
+              "functionCall": {
+                "name": "get_stock_price",
+                "args": {
+                  "symbol": "GOOGL"
+                }
+              }
+            },
+            {
+              "functionCall": {
+                "name": "get_stock_price",
+                "args": {
+                  "symbol": "MSFT"
+                }
+              }
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  },
+  "mixed_response": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "I'll help you with that calculation. "
+            },
+            {
+              "functionCall": {
+                "name": "calculate",
+                "args": {
+                  "expression": "100 / 5"
+                }
+              }
+            },
+            {
+              "text": " The result should be 20."
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  },
+  "error_response": {
+    "error": {
+      "code": 429,
+      "message": "Resource exhausted. Please try again later.",
+      "status": "RESOURCE_EXHAUSTED"
+    }
+  },
+  "safety_blocked": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": []
+        },
+        "finishReason": "SAFETY",
+        "safetyRatings": [
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "probability": "HIGH"
+          }
+        ]
+      }
+    ],
+    "promptFeedback": {
+      "blockReason": "SAFETY"
+    }
+  },
+  "empty_response": {
+    "candidates": []
+  },
+  "streaming_chunks": [
+    {
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {
+                "text": "Hello "
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {
+                "text": "world! "
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {
+                "text": "How "
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {
+                "text": "are "
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {
+                "text": "you?"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

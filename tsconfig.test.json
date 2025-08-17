@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": false,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["node", "jest"],
+    "allowJs": true,
+    "noImplicitAny": false
+  },
+  "include": [
+    "__tests__/**/*",
+    "src/**/*"
+  ]
+}
